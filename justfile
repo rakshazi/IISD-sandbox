@@ -217,7 +217,7 @@ __docker network="host" proxy_port="" local_port="" *args:
 
     # WARNING: /tmp must be with exec permissions for just/go/etc. to work
     FLAGS=(
-    	--tmpfs="/tmp:rw,exec,nosuid,nodev,uid={{ uid }},gid={{ gid }},size=2g"
+    	--tmpfs="/tmp:rw,exec,nosuid,nodev,uid={{ uid }},gid={{ gid }},size=4g"
     	--tmpfs="/var/tmp:rw,noexec,nosuid,nodev,uid={{ uid }},gid={{ gid }},size=100m"
     	--tmpfs="/run:rw,noexec,nosuid,nodev,uid={{ uid }},gid={{ gid }},size=100m"
     	--tmpfs="/home/agent/.ansible:rw,noexec,nosuid,nodev,uid={{ uid }},gid={{ gid }},size=2g"

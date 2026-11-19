@@ -1,4 +1,4 @@
-FROM fedora:latest
+FROM fedora:44
 
 ARG HOST_UID=1000
 ARG HOST_GID=1000
@@ -10,9 +10,9 @@ ARG DNF_DEPS_AGENT="nss nss-util nspr atk at-spi2-atk at-spi2-core cairo cups-li
 	libX11 libXcomposite libXdamage libXext libXfixes libXrandr libxcb libxkbcommon \
 		alsa-lib pango fontconfig liberation-fonts"
 # go deps
-ARG DNF_DEPS_GO="golang gopls golangci-lint libolm libolm-devel"
+ARG DNF_DEPS_GO="golang gopls libolm libolm-devel"
 # ansible deps
-ARG DNF_DEPS_ANSIBLE="python3 python3-pip python3-lsp-server ansible-core ansible-lint ansible"
+ARG DNF_DEPS_ANSIBLE="python3 python3-devel python3-pillow python3-pip python3-lsp-server ansible-core ansible-lint ansible"
 # node deps
 ARG DNF_DEPS_NODE="nodejs24 typescript yarnpkg"
 # rust deps. rustup manages toolchains: auto-downloaded on first use, honors rust-toolchain.toml
@@ -73,6 +73,13 @@ RUN echo "Installing system packages..." && \
 	ln -s $HOME/.local/venvs/semgrep/bin/semgrep $HOME/.local/bin/semgrep && \
 	echo "[security] Installing actionlint..." && \
 	go install github.com/rhysd/actionlint/cmd/actionlint@latest && \
+	echo "[go] Installing golangci-lint..." && \
+	GOLANGCI_LINT_URL=$(curl -fsSL --connect-timeout 10 https://api.github.com/repos/golangci/golangci-lint/releases/latest | jq -r '.assets[] | select(.name | endswith("-linux-amd64.tar.gz")) | .browser_download_url') && \
+	GOLANGCI_LINT_TMP=$(mktemp -d) && \
+	curl -fsSL --connect-timeout 10 "$GOLANGCI_LINT_URL" | tar -xz -C "$GOLANGCI_LINT_TMP" --strip-components=1 && \
+	mv "$GOLANGCI_LINT_TMP/golangci-lint" $HOME/.local/bin/golangci-lint && \
+	chmod +x $HOME/.local/bin/golangci-lint && \
+	rm -rf "$GOLANGCI_LINT_TMP" && \
 	mv $GOPATH/bin/swag $HOME/.local/bin/swag && \
 	mv $GOPATH/bin/mockery $HOME/.local/bin/mockery && \
 	mv $GOPATH/bin/actionlint $HOME/.local/bin/actionlint && \

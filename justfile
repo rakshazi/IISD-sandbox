@@ -63,8 +63,9 @@ run *args:
     #!/usr/bin/env bash
     set -euo pipefail
 
-    # explicit update
-    if [ "${1:-}" = update ]; then
+    # bare `update` (no other args): explicit rebuild + db refresh path
+    # `update <anything>`: passthrough, so agent gets it (e.g. `update --extensions`)
+    if [ "$#" -eq 1 ] && [ "$1" = update ]; then
     	echo "[{{ agent }} sandbox] updating..."
     	{{ just_executable() }} -f {{ justfile() }} build --pull --no-cache
     	{{ just_executable() }} -f {{ justfile() }} update-dbs

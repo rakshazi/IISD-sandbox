@@ -4,7 +4,14 @@ set positional-arguments
 uid := `id -u`
 gid := `id -g`
 home := `echo $HOME`
-agent := "omp"
+agent := "pi"
+
+# --- host resources, overridable via env ---
+# Limits. Raise these (or run with SANDBOX_MEM=96g) to load models that need the
+# whole unified memory pool: a 26B bf16 checkpoint wants ~60 GiB resident.
+mem := env_var_or_default("SANDBOX_MEM", "16g")
+shm := env_var_or_default("SANDBOX_SHM", "8g")
+cpus := env_var_or_default("SANDBOX_CPUS", "8")
 
 build *args:
     docker build --build-arg HOST_UID={{ uid }} --build-arg HOST_GID={{ gid }} -t {{ agent }} {{ args }} .
@@ -57,6 +64,7 @@ update-dbs:
     	"{{ home }}/.{{ agent }}/cache/grype" \
     	"{{ home }}/.{{ agent }}/cache/govulndb"
 
+
 # run agent in docker sandbox
 [no-cd]
 run *args:
@@ -97,9 +105,9 @@ netless *args:
     set -euo pipefail
 
     # host-specific setup; every value can be overridden via the matching NETLESS_* env var
-    ALLOW="${NETLESS_ALLOW:-api.venice.ai}"                # proxy allowlist: comma-separated hosts (CONNECT to 443 only)
+    ALLOW="${NETLESS_ALLOW:-api.venice.ai,api.nodion.ai}"   # proxy allowlist: comma-separated hosts (CONNECT to 443 only)
     LOCAL_TARGET="${NETLESS_LOCAL_TARGET:-127.0.0.1:8899}" # host address of the local model server
-    PROXY_PORT="${NETLESS_PROXY_PORT:-8118}"               # https proxy port; 8080 stays free for omp's llama.cpp probe
+    PROXY_PORT="${NETLESS_PROXY_PORT:-8118}"               # https proxy port; 8080 stays free for llama.cpp probe
     LOCAL_PORT="${NETLESS_LOCAL_PORT:-8899}"               # container port bridged to the local model server
     TP_PORT="${NETLESS_TP_PORT:-18888}"                    # first host port candidate for tinyproxy
 
@@ -213,7 +221,7 @@ __docker network="host" proxy_port="" local_port="" *args:
     set -euo pipefail
 
     export CWD="$(realpath -L "$PWD")"; export WSD="${CWD//\//-}"
-    # repo path inside the container; netless sockets come in through the ~/.omp bind mount
+    # repo path inside the container; netless sockets come in through the ~/.pi bind mount
     CONTAINER_DIR="/home/agent/.{{ agent }}/docker/netless"
 
     # WARNING: /tmp must be with exec permissions for just/go/etc. to work
@@ -222,22 +230,22 @@ __docker network="host" proxy_port="" local_port="" *args:
     	--tmpfs="/var/tmp:rw,noexec,nosuid,nodev,uid={{ uid }},gid={{ gid }},size=100m"
     	--tmpfs="/run:rw,noexec,nosuid,nodev,uid={{ uid }},gid={{ gid }},size=100m"
     	--tmpfs="/home/agent/.ansible:rw,noexec,nosuid,nodev,uid={{ uid }},gid={{ gid }},size=2g"
+    	--tmpfs="/home/agent/.npm:rw,noexec,nosuid,nodev,uid={{ uid }},gid={{ gid }},size=2g"
     	--tmpfs="/home/agent/.cache:rw,noexec,nosuid,nodev,uid={{ uid }},gid={{ gid }},size=2g"
     	--tmpfs="/home/agent/.config:rw,noexec,nosuid,nodev,uid={{ uid }},gid={{ gid }},size=100m"
     	--tmpfs="/home/agent/.local/state:rw,noexec,nosuid,nodev,uid={{ uid }},gid={{ gid }},size=100m"
     	--tmpfs="/home/agent/.yarn:rw,noexec,nosuid,nodev,uid={{ uid }},gid={{ gid }},size=2g"
-    	--tmpfs="/home/agent/.rustup:rw,exec,nosuid,nodev,uid={{ uid }},gid={{ gid }},size=4g"
-    	--tmpfs="/home/agent/.cargo:rw,exec,nosuid,nodev,uid={{ uid }},gid={{ gid }},size=4g"
     	--tmpfs="/home/agent/go:rw,exec,nosuid,nodev,uid={{ uid }},gid={{ gid }},size=2g"
     	--ipc=private
     	--read-only
     	--init
     	--security-opt=no-new-privileges:true
     	--cap-drop=ALL
-    	--memory=16g
-    	--memory-swap=16g
-    	--cpus=8
-    	--pids-limit=1024
+    	--memory={{ mem }}
+    	--memory-swap={{ mem }}
+    	--cpus={{ cpus }}
+    	--shm-size={{ shm }}
+    	--pids-limit=2048
     	--user="{{ uid }}:{{ gid }}"
     	--mount "type=bind,src={{ home }}/.{{ agent }},dst=/home/agent/.{{ agent }}"
     	--mount "type=bind,src=$CWD,dst=/home/agent/workspace/$WSD"
@@ -247,7 +255,7 @@ __docker network="host" proxy_port="" local_port="" *args:
     	--network="{{ network }}"
     )
 
-    CMD=("{{ agent }}")
+    CMD=("${SANDBOX_ENTRYPOINT:-{{ agent }}}")
     if [[ -n "{{ proxy_port }}" ]]; then
     	FLAGS+=(
     		--env "HTTPS_PROXY=http://127.0.0.1:{{ proxy_port }}"
